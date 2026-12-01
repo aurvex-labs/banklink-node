@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 — 2026-12-01
+
+- Update the README: v2 is available to every organisation with a live API key that has the `v2` scope. No code changes.
+
 ## 0.5.0 — 2026-11-27
 
 - Add customer-key hosted link and access requests with creation, status, revocation and one-time sealed-result collection.

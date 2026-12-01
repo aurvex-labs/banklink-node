@@ -1,6 +1,6 @@
 # @banklink/sdk
 
-Official Banklink SDK for TypeScript and Node.js. Version **0.5.0**, Node 20+. The v2 client bundles `@banklink/crypto` with two production worker roots pinned. V2 is in limited preview: your organisation must be enabled and your live API key must have the explicit `v2` scope. Contact Banklink for access. Publishing the SDK does not enable v2 for an organisation. The Python SDK remains v1-only.
+Official Banklink SDK for TypeScript and Node.js. Version **0.5.1**, Node 20+. The v2 client bundles `@banklink/crypto` with two production worker roots pinned. V2 is available to every organisation. Your live API key needs the `v2` scope, which you can [turn on for a key](https://docs.banklink.co.za/v2/api-keys) in the dashboard. The Python SDK remains v1-only.
 
 ## Customer-held-key v2
 
@@ -50,17 +50,15 @@ const { profileId, data } = await banklink.linkRequests.result(link.id);
 const transactions = await banklink.profiles.sync(profileId!);
 ```
 
-`linkRequests` and `accessRequests` provide `create`, `get`, `revoke` and `result`. `result` opens the sealed result once within 24 hours of completion. A completed result stays encrypted with its original key through rotation, so retain that seed until its outstanding results have been collected or expired. Completion webhooks contain ids only. Saved hosted links currently support FNB, Standard Bank and Capitec for enabled organisations.
+`linkRequests` and `accessRequests` provide `create`, `get`, `revoke` and `result`. `result` opens the sealed result once within 24 hours of completion. A completed result stays encrypted with its original key through rotation, so retain that seed until its outstanding results have been collected or expired. Completion webhooks contain ids only. Saved hosted links currently support FNB, Standard Bank and Capitec.
 
 Use `banklink.keys.generate()` to generate a private seed locally. Back it up in your secret manager and configure the client with `key` or `keyProvider`. `await banklink.keys.publicKey(workspaceId)` exports the signed public registration beginning with `blpub_v1_`, which you can name and add under Settings → Customer keys. Passing the workspace id makes the export local. Omitting it resolves the organisation through the API. The private seed stays in your systems.
 
 Each organisation has one active customer key. The stable `ck_…` id selects it in the SDK's `customerKeyId` field or `customer_key_id` on `POST /v1/link-requests`. Pending links must be recreated after rotating away from their selected key.
 
-The hosted-link API and dashboard changes require the corresponding server rollout. SDK publication preserves the organisation enablement gate.
-
 ## One-off fetches and progress
 
-A one-off fetch needs an enabled organisation and a v2 API key, but no saved customer seed or key registration. The SDK creates a throwaway key in memory for the job and wipes its key buffers afterwards.
+A one-off fetch needs a live API key with the `v2` scope, but no saved customer seed or key registration. The SDK creates a throwaway key in memory for the job and wipes its key buffers afterwards.
 
 ```ts
 import { BanklinkV2 } from '@banklink/sdk/v2';
