@@ -1,8 +1,9 @@
-import { b64uDecode, domainHash } from "./encoding.js";
+import { domainHash } from "./encoding.js";
 import { fail } from "./errors.js";
 import { findHost, type HostList } from "./hostList.js";
 import { signDomain, verifyDomain } from "./keys.js";
 import { defaultClock, isTimestamp, toTimestamp, type Clock } from "./runtime.js";
+import { decodeEncPublicKey } from "./suite.js";
 
 export const TICKET_DOMAIN = "bl/ticket/v1";
 export const MAX_TICKET_TTL_MS = 10 * 60_000;
@@ -47,7 +48,7 @@ export function assertTicket(t: unknown): Ticket {
     if (x.operation === "rekey") fail("ticket_invalid", "rekey needs dek mode");
   }
   try {
-    b64uDecode(x.workerTempPub, 32);
+    decodeEncPublicKey(x.workerTempPub);
   } catch {
     fail("ticket_invalid", "bad workerTempPub");
   }

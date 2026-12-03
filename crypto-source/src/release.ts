@@ -2,6 +2,7 @@ import { b64uDecode, compact, fromUtf8, sha256b64u, utf8 } from "./encoding.js";
 import { fail } from "./errors.js";
 import { assertFields } from "./envelope.js";
 import { hpkeOpen, hpkeSeal } from "./hpke.js";
+import { isPostQuantumEncKey } from "./suite.js";
 import { assertCustomerPublicKey, signDomain, verifyDomain, type CustomerKeys, type CustomerPublicKey } from "./keys.js";
 import { defaultClock, defaultRng, isTimestamp, toTimestamp, type RuntimeOpts } from "./runtime.js";
 import { assertTicket, ticketHash, type Ticket } from "./ticket.js";
@@ -77,6 +78,8 @@ export function assertRelease(r: unknown, ticket: Ticket): Release {
     if (ticket.operation === "rekey") {
       rekeyTo = keyOrFail(x.rekeyTo);
       if (rekeyTo.kid === customer.kid) fail("release_invalid");
+      // No downgrade: credentials locked to a post-quantum key never move to a classical one.
+      if (isPostQuantumEncKey(customer.encPub) && !isPostQuantumEncKey(rekeyTo.encPub)) fail("release_invalid");
       if (request !== undefined) fail("release_invalid");
     } else if (x.rekeyTo !== undefined) {
       fail("release_invalid");
@@ -99,13 +102,13 @@ export function assertRelease(r: unknown, ticket: Ticket): Release {
 export async function sealRelease(release: Release, ticket: Ticket, opts: RuntimeOpts = {}): Promise<string> {
   const t = assertTicket(ticket);
   const clean = assertRelease(release, t);
-  return hpkeSeal(b64uDecode(t.workerTempPub, 32), "bl/release/v1", utf8(clean.ticketHash), utf8(JSON.stringify(clean)), opts.rng ?? defaultRng);
+  return hpkeSeal(t.workerTempPub, "bl/release/v1", utf8(clean.ticketHash), utf8(JSON.stringify(clean)), opts.rng ?? defaultRng);
 }
 
 export async function openRelease(sealed: string, tempPriv: Uint8Array, ticket: Ticket): Promise<Release> {
   const t = assertTicket(ticket);
   const th = ticketHash(t);
-  const pt = await hpkeOpen(tempPriv, "bl/release/v1", utf8(th), sealed, "release_invalid");
+  const pt = await hpkeOpen(tempPriv, t.workerTempPub, "bl/release/v1", utf8(th), sealed, "release_invalid");
   let parsed: unknown;
   try {
     parsed = JSON.parse(fromUtf8(pt));
@@ -175,11 +178,11 @@ export interface ResultPayload {
 export async function sealResult(payload: Omit<ResultPayload, "v" | "type">, customer: CustomerPublicKey, th: string, opts: RuntimeOpts = {}): Promise<string> {
   const c = assertCustomerPublicKey(customer);
   const body: ResultPayload = { v: 1, type: "bl.result", jobId: payload.jobId, operation: payload.operation, data: payload.data ?? null };
-  return hpkeSeal(b64uDecode(c.encPub, 32), "bl/result/v1", utf8(th), utf8(JSON.stringify(body)), opts.rng ?? defaultRng);
+  return hpkeSeal(c.encPub, "bl/result/v1", utf8(th), utf8(JSON.stringify(body)), opts.rng ?? defaultRng);
 }
 
 export async function openResult(sealed: string, keys: CustomerKeys, th: string, expect: { jobId: string }): Promise<ResultPayload> {
-  const pt = await hpkeOpen(keys.encPriv, "bl/result/v1", utf8(th), sealed, "decrypt_failed");
+  const pt = await hpkeOpen(keys.encPriv, keys.encPub, "bl/result/v1", utf8(th), sealed, "decrypt_failed");
   let r: ResultPayload;
   try {
     r = JSON.parse(fromUtf8(pt));

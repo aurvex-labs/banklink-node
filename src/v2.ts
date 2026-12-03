@@ -34,6 +34,12 @@ export interface V2Options {
   hostVersionCache?: VersionCache;
   /** Explicit simulator-only trust; never enabled by environment variables. */
   test?: { allowTestRoot: true };
+  /**
+   * Post-quantum mode (contract 00 §2a). New and rotated keys use suite 2 (X-Wing + Ed25519/ML-DSA-65),
+   * one-off keys too, and every job refuses a worker whose per-job key is classical. Needs an API and
+   * workers that support suite 2. Seeds stay the same: either suite's registered key is recognised.
+   */
+  postQuantum?: boolean;
 }
 export interface ProfileMetadata { kid:string; id:string; bankId:string; nickname:string|null; credentialVersion:number; createdAt:string }
 export interface Bank { bankId:string; needsOtpEveryLogin:boolean; fields:{name:string;label:string;secret:boolean}[] }
@@ -115,8 +121,18 @@ export class BanklinkV2 {
     if(url.protocol!=='https:' && !(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname))) throw new CeremonyError('invalid_options');
     for(const n of [options.timeoutMs,options.requestTimeoutMs,options.pollIntervalMs]) if(n!==undefined&&(!Number.isFinite(n)||n<=0)) throw new CeremonyError('invalid_options');
   }
-  private async local(seed?:string):Promise<c.CustomerKeys> {
-    try { const value=seed??this.seed??await this.options.keyProvider?.(); if(!value) throw new KeyRequiredError(); return c.deriveCustomerKeys(c.decodeSeed(value)); }
+  private get suite():c.CustomerKeySuite { return this.options.postQuantum ? 2 : 1; }
+  /**
+   * Keys from the seed. With `kid`, whichever suite's key has that kid (a seed may be registered under
+   * suite 1 or 2); otherwise the suite this client registers new keys with.
+   */
+  private async local(seed?:string, kid?:string, suite?:c.CustomerKeySuite):Promise<c.CustomerKeys> {
+    try { const value=seed??this.seed??await this.options.keyProvider?.(); if(!value) throw new KeyRequiredError(); const raw=c.decodeSeed(value);
+      try {
+        if(kid===undefined) return c.deriveCustomerKeys(raw,{suite:suite??this.suite});
+        const k=c.deriveCustomerKeysForKid(raw,kid); if(!k) throw new KeyMismatchError(); return k;
+      } finally { raw.fill(0); }
+    }
     catch(e) { if(e instanceof KeyRequiredError) throw e; throw new KeyMismatchError(); }
   }
   /** 429 means the request was refused before it was handled, so it is safe to resend (even a POST). */
@@ -136,7 +152,7 @@ export class BanklinkV2 {
   private async request(path:string, method:string, body?:unknown, signal?:AbortSignal):Promise<any> {
     const timeout=AbortSignal.timeout(this.options.requestTimeoutMs??10000);
     try {
-      const response=await (this.options.fetch??fetch)(this.base+path,{method,redirect:'error',headers:{Authorization:`Bearer ${this.options.apiKey}`,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeout]):timeout});
+      const response=await (this.options.fetch??fetch)(this.base+path,{method,redirect:'error',headers:{Authorization:`Bearer ${this.options.apiKey}`,'Content-Type':'application/json','Banklink-PQ':'1'},body:body===undefined?undefined:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeout]):timeout});
       // Read under the same deadline, with a hard response bound.
       const reader=response.body?.getReader(); let size=0; const chunks:Uint8Array[]=[];
       if(reader) { for(;;) { const {done,value}=await reader.read(); if(done) break; size+=value.length; if(size>3*1024*1024){await reader.cancel();throw new CeremonyError('response_too_large');} chunks.push(value); } }
@@ -172,7 +188,7 @@ export class BanklinkV2 {
     },
     /** Back up the returned seed durably. Interactive callers should pass a seed already backed up. */
     init: async (seed=c.encodeSeed(c.generateSeed())) => { const k=await this.local(seed);const org=await this.org();await this.http('/keys','POST',c.signKeyRegistration(k,org));this.seed=seed;return seed; },
-    current: async ():Promise<KeyInfo> => { const info=await this.http('/keys/current');if(info.kid!==(await this.local()).kid)throw new KeyMismatchError();return info; },
+    current: async ():Promise<KeyInfo> => { const info=await this.http('/keys/current');await this.local(undefined,info.kid);return info; },
     pending: async ():Promise<KeyInfo|null> => {try{return await this.http('/keys/pending');}catch(e){if(e instanceof KeyRequiredError)return null;throw e;}},
     /**
      * Rotates the customer key by re-wrapping each profile's data key locally (contract 00 §17):
@@ -182,8 +198,8 @@ export class BanklinkV2 {
      * pass `rollDataKeys: true` to run a verify job per profile straight away (bank logins; OTP banks
      * need `onOtp`).
      */
-    rotate: async (newSeed:string, opts:JobOptions&{rollDataKeys?:boolean}={}) => {
-      const old=await this.local(),next=await this.local(newSeed),current=await this.http('/keys/current');
+    rotate: async (newSeed:string, opts:JobOptions&{rollDataKeys?:boolean;suite?:c.CustomerKeySuite}={}) => {
+      const current=await this.http('/keys/current'),old=await this.local(undefined,current.kid),next=await this.local(newSeed,undefined,opts.suite);
       let result=current;
       if(current.kid!==next.kid) {
         if(current.kid!==old.kid)throw new KeyMismatchError();
@@ -206,6 +222,15 @@ export class BanklinkV2 {
       if(opts.rollDataKeys) for(const p of await this.profiles.list()) await this.profiles.verify(p.id,opts);
       return result;
     },
+    /**
+     * Move this organisation's key and every saved profile to the post-quantum suite (00 §2a), keeping
+     * the same seed: no new backup, no worker job, no bank login. It is a rotation to the suite-2 key
+     * derived from the current seed, so it is safe to call again after an interruption.
+     */
+    upgradeToPostQuantum: async (opts:JobOptions={}) => {
+      const value=this.seed??await this.options.keyProvider?.(); if(!value) throw new KeyRequiredError();
+      return this.keys.rotate(value,{...opts,suite:2});
+    },
   };
   readonly banks={list:():Promise<Bank[]>=>this.http('/banks')};
   private hostedRequests(path:'link-requests'|'access-requests') {
@@ -222,10 +247,8 @@ export class BanklinkV2 {
         if(r.id!==id||r.status!=='completed'||!r.jobId)throw new CeremonyError('request_not_completed');
         // Results remain locked to the request's original key after a rotation.
         // Check before the one-time collection so the wrong key cannot consume them.
-        const keys = await this.local();
-        if (r.customerKeyId && keys.kid !== r.customerKeyId) throw new KeyMismatchError();
+        const keys = await this.local(undefined, r.customerKeyId ?? (await this.keys.current()).kid);
         const orgId = await this.org();
-        if (!r.customerKeyId) await this.keys.current();
         const hosts = await this.hosts(AbortSignal.timeout(this.options.requestTimeoutMs ?? 10000));
         const state=await this.http(`/jobs/${segment(r.jobId)}`);
         if(state.jobId!==r.jobId||state.status!=='completed'||!state.sealedResult||!state.ticket)throw new CeremonyError('result_unavailable');
@@ -247,7 +270,7 @@ export class BanklinkV2 {
     list:():Promise<ProfileMetadata[]>=>this.http('/profiles'),
     delete:async(id:string)=>{await this.http(`/profiles/${segment(id)}`,'DELETE');},
     create:async(input:CreateOptions):Promise<{id:string;bankId:string;data:unknown}>=>{
-      const info=await this.keys.current(),keys=await this.local(),id=randomUUID();
+      const info=await this.keys.current(),keys=await this.local(undefined,info.kid),id=randomUUID();
       const envelope=await c.createEnvelope({v:1,fields:input.fields},{orgId:info.orgId,profileId:id,bankId:input.bank,credentialVersion:1},keys);
       let data;
       try{
@@ -267,7 +290,7 @@ export class BanklinkV2 {
      * for this job, the result is sealed to it, and it's wiped when the job ends.
      */
     syncOnce:async(input:CreateOptions)=>{
-      const orgId=await this.org(),seed=c.generateSeed(),keys=c.deriveCustomerKeys(seed);seed.fill(0);
+      const orgId=await this.org(),seed=c.generateSeed(),keys=c.deriveCustomerKeys(seed,{suite:this.suite});seed.fill(0);
       try{
         const req=await this.http('/sync-once','POST',{bankId:input.bank,ephemeralKey:true},input.signal);
         return await this.execute(req,keys,orgId,{profileId:null,bankId:input.bank,operation:'sync',version:null},input,input.fields,undefined,true);
@@ -275,7 +298,7 @@ export class BanklinkV2 {
     },
   };
   private async saved(id:string,operation:'link'|'sync',opts:JobOptions) {
-    const info=await this.keys.current(),keys=await this.local(),p:ProfileMetadata=await this.http(`/profiles/${segment(id)}`);
+    const info=await this.keys.current(),keys=await this.local(undefined,info.kid),p:ProfileMetadata=await this.http(`/profiles/${segment(id)}`);
     if(p.id!==id)throw new TicketInvalidError();
     const req=await this.http(`/profiles/${segment(id)}/${operation==='link'?'verify':'sync'}`,'POST',{},opts.signal);
     return this.execute(req,keys,info.orgId,{profileId:id,bankId:p.bankId,operation,version:p.credentialVersion},opts);
@@ -299,7 +322,7 @@ export class BanklinkV2 {
       status({stage:'preparing'});check();const hosts=await this.hosts(signal);let built;
       try {
         if(req.profile?.id!==expect.profileId||req.profile?.bankId!==expect.bankId||req.operation!==expect.operation||req.releaseMode!==(fields?'fields':'dek')||req.credential?.credentialVersion!==(expect.version??undefined)||req.expiresAt!==req.ticket.expiresAt)throw new TicketInvalidError();
-        built=await c.customerBuildRelease(req,keys,{orgId,expect,fields,rekeyTo,request:expect.operation==='rekey'?undefined:{...(opts.accounts?{accounts:opts.accounts}:{}),...(opts.fromDate?{fromDate:opts.fromDate}:{}),...(opts.toDate?{toDate:opts.toDate}:{})}},{hosts});
+        built=await c.customerBuildRelease(req,keys,{orgId,expect,fields,rekeyTo,request:expect.operation==='rekey'?undefined:{...(opts.accounts?{accounts:opts.accounts}:{}),...(opts.fromDate?{fromDate:opts.fromDate}:{}),...(opts.toDate?{toDate:opts.toDate}:{})}},{hosts,requirePostQuantum:this.options.postQuantum===true});
       }catch{throw new TicketInvalidError();}
       // A throwaway key isn't registered, so the API checks the approval against the key sent here.
       await this.http(`/jobs/${segment(req.jobId)}/release`,'POST',oneOffKey?{...built.response,customer:c.publicPart(keys)}:built.response,signal);

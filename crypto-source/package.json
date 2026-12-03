@@ -1,6 +1,6 @@
 {
   "name": "@banklink/crypto",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "BankLink two-party credential ceremony: customer-held keys, sealed releases, worker tickets. No custom cryptography; built on @noble/* and @hpke/core.",
   "license": "MIT",
   "type": "module",
@@ -36,9 +36,11 @@
   "dependencies": {
     "@hpke/core": "1.10.0",
     "@hpke/dhkem-x25519": "1.8.0",
+    "@hpke/hybridkem-x-wing": "0.7.1",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
     "canonicalize": "5.1.0"
   },
   "devDependencies": {

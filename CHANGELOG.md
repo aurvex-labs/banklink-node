@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 — 2026-12-03
+
+- Post-quantum v2 (crypto 0.3.0, suite 2): X-Wing (ML-KEM-768 + X25519) encryption and Ed25519 + ML-DSA-65 signatures, following the December 2026 NSA/CISA guidance and industry statement on NIST post-quantum cryptography.
+- `postQuantum: true` registers and rotates to post-quantum keys, uses post-quantum one-off keys, and refuses any worker whose per-job key is classical.
+- `keys.upgradeToPostQuantum()` moves the organisation's key and every saved profile to the post-quantum key derived from the **same seed**. It needs no new backup and no bank login, and is safe to repeat.
+- The client recognises a seed's registered key in either suite, so mixed fleets keep working during an upgrade.
+- Every request sends `Banklink-PQ: 1`, so the API asks workers for post-quantum per-job keys even for classical customer keys. Older APIs ignore the header.
+- Recommend Node 24+, which also negotiates post-quantum TLS (X25519MLKEM768) with the API.
+
 ## 0.5.1 — 2026-12-01
 
 - Update the README: v2 is available to every organisation with a live API key that has the `v2` scope. No code changes.
