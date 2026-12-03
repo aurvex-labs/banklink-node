@@ -1,6 +1,6 @@
 {
   "name": "@banklink/sdk",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Official Banklink SDK for TypeScript and Node.js",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -55,7 +55,7 @@
     }
   },
   "dependencies": {
-    "@banklink/crypto": "file:vendor/banklink-crypto-0.2.1.tgz"
+    "@banklink/crypto": "file:vendor/banklink-crypto-0.3.0.tgz"
   },
   "bundledDependencies": [
     "@banklink/crypto"

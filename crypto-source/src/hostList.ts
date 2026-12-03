@@ -1,6 +1,7 @@
 import { b64u, signingBytes, utf8 } from "./encoding.js";
 import { fail } from "./errors.js";
-import { computeHostKeyId, computeRootKeyId, ed25519PublicKey, verifyDomain } from "./keys.js";
+import { computeHostKeyId, computeRootKeyId, ed25519PublicKey, hybridSigningInput, verifyDomain } from "./keys.js";
+import { isPostQuantumSigKey } from "./suite.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { defaultClock, isTimestamp, type Clock } from "./runtime.js";
 
@@ -79,8 +80,12 @@ function assertHostList(l: unknown): HostList {
   return { v: 1, type: "bl.worker_hosts", version: x.version, issuedAt: x.issuedAt, expiresAt: x.expiresAt, hosts };
 }
 
-/** Online step 1: build the list and the exact bytes the offline laptop signs with `openssl pkeyutl -sign -rawin`. */
-export function prepareHostList(input: { version: number; issuedAt: string; expiresAt: string; hosts: Omit<HostEntry, "hostKeyId">[] }): { list: HostList; tosign: Uint8Array } {
+/**
+ * Online step 1: build the list and the exact bytes the offline laptop signs with `openssl pkeyutl -sign -rawin`.
+ * `tosign` is for an Ed25519 root. A composite (Ed25519 + ML-DSA-65) root signs `tosignHybrid` with both of its
+ * keys, and the two signatures are concatenated Ed25519 first (00 §2a).
+ */
+export function prepareHostList(input: { version: number; issuedAt: string; expiresAt: string; hosts: Omit<HostEntry, "hostKeyId">[] }): { list: HostList; tosign: Uint8Array; tosignHybrid: Uint8Array } {
   const list = assertHostList({
     v: 1,
     type: "bl.worker_hosts",
@@ -95,7 +100,8 @@ export function prepareHostList(input: { version: number; issuedAt: string; expi
       }
     }),
   });
-  return { list, tosign: signingBytes(HOST_LIST_DOMAIN, list) };
+  const tosign = signingBytes(HOST_LIST_DOMAIN, list);
+  return { list, tosign, tosignHybrid: hybridSigningInput(tosign) };
 }
 
 function rootsFor(opts: { rootKeys?: readonly RootKey[]; allowTestRoot?: boolean }): readonly RootKey[] {
@@ -118,6 +124,8 @@ export interface VerifyHostListOpts {
   allowTestRoot?: boolean;
   /** Highest version this client has seen; lower versions are rejected (rollback protection). */
   minVersion?: number;
+  /** Accept only lists signed by a composite (Ed25519 + ML-DSA-65) root. Turn on once a post-quantum root is pinned. */
+  requirePostQuantumRoot?: boolean;
   now?: Clock;
 }
 
@@ -127,6 +135,7 @@ export function verifyHostList(envelope: unknown, opts: VerifyHostListOpts = {})
   const list = assertHostList(e.list);
   const root = rootsFor(opts).find((r) => r.rootKeyId === e.rootKeyId);
   if (!root || !verifyDomain(HOST_LIST_DOMAIN, list, e.signature, root.publicKey)) fail("host_list_invalid", "bad host list signature");
+  if (opts.requirePostQuantumRoot && !isPostQuantumSigKey(root.publicKey)) fail("host_list_invalid", "host list root is not post-quantum");
   const now = (opts.now ?? defaultClock)().getTime();
   if (Date.parse(list.expiresAt) <= now) fail("host_list_invalid", "host list expired");
   if (Date.parse(list.issuedAt) > now + 2 * 60_000) fail("host_list_invalid", "host list issued in the future");

@@ -12,6 +12,7 @@ import {
   type Approval, type Release, type ReleaseRequestParams,
 } from "./release.js";
 import { type RuntimeOpts } from "./runtime.js";
+import { isPostQuantumEncKey } from "./suite.js";
 import { assertTicket, ticketHash, verifyTicket, type Operation, type ReleaseMode, type Ticket } from "./ticket.js";
 
 /** API → SDK (00 §12.1). */
@@ -48,6 +49,11 @@ export interface CustomerReleaseInput {
 export interface CustomerReleaseOpts extends RuntimeOpts {
   /** From verifyHostList. */
   hosts: HostList;
+  /**
+   * Refuse workers whose per-job key is classical (X25519). Always on when the customer key itself is
+   * post-quantum: sealing its DEK or fields to a classical key would undo the protection (00 §2a).
+   */
+  requirePostQuantum?: boolean;
 }
 
 export async function customerBuildRelease(
@@ -71,6 +77,9 @@ export async function customerBuildRelease(
     credentialVersion: mode === "dek" ? req.credential!.credentialVersion : null,
   }, opts);
   if (ticket.fetchId !== req.fetchId || ticket.jobId !== req.jobId) fail("ticket_invalid", "ticket does not match the request");
+  if ((opts.requirePostQuantum || isPostQuantumEncKey(keys.encPub)) && !isPostQuantumEncKey(ticket.workerTempPub)) {
+    fail("ticket_invalid", "worker key is not post-quantum");
+  }
   const th = ticketHash(ticket);
 
   let release: Release;

@@ -3,6 +3,7 @@ import { fail } from "./errors.js";
 import { assertMeta, lockDek, openW, type EnvelopeMeta } from "./envelope.js";
 import { assertCustomerPublicKey, signDomain, verifyDomain, type CustomerKeys, type CustomerPublicKey } from "./keys.js";
 import { defaultClock, isTimestamp, toTimestamp, type RuntimeOpts } from "./runtime.js";
+import { isPostQuantumEncKey } from "./suite.js";
 
 /**
  * Customer-key rotation by local re-wrap (contract 00 §17).
@@ -44,6 +45,7 @@ export function wHash(W: string): string {
 export async function rewrapW(W: string, meta: EnvelopeMeta, from: CustomerKeys, to: CustomerPublicKey, opts: RuntimeOpts = {}): Promise<string> {
   const target = assertCustomerPublicKey(to);
   if (target.kid === from.kid) fail("key_invalid", "re-wrap target is the current key");
+  if (isPostQuantumEncKey(from.encPub) && !isPostQuantumEncKey(target.encPub)) fail("key_invalid", "refusing to move a post-quantum key to a classical one");
   const dek = await openW(W, assertMeta(meta), from);
   try {
     return await lockDek(dek, target, meta, opts);

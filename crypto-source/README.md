@@ -7,12 +7,14 @@ This package implements every step of that protocol, so neither your code nor ou
 | Purpose | Construction | Library |
 |---|---|---|
 | Key derivation | HKDF-SHA256 | `@noble/hashes` |
-| Public-key encryption | HPKE, RFC 9180 (X25519, HKDF-SHA256, AES-256-GCM) | `@hpke/core`, `@hpke/dhkem-x25519` |
-| Signatures | Ed25519 | `@noble/curves` |
+| Public-key encryption | HPKE, RFC 9180, HKDF-SHA256, AES-256-GCM, with KEM X25519 (suite 1) or **X-Wing = ML-KEM-768 + X25519** (suite 2, post-quantum hybrid) | `@hpke/core`, `@hpke/dhkem-x25519`, `@hpke/hybridkem-x-wing` |
+| Signatures | Ed25519 (suite 1) or **Ed25519 + ML-DSA-65** composite (suite 2) | `@noble/curves`, `@noble/post-quantum` |
 | Symmetric encryption | AES-256-GCM | `@noble/ciphers` |
 | Canonical JSON for signatures | RFC 8785 | `canonicalize` |
 
 Most developers should use [`@banklink/sdk`](../node), which calls this package for you. The full specification is [`docs/architecture/ceremony/00-shared-contract-and-crypto.md`](../../../docs/architecture/ceremony/00-shared-contract-and-crypto.md) in the BankLink repository.
+
+Suite 2 (0.3.0) protects stored and relayed credentials against "harvest now, decrypt later". A key's length selects its suite, and one customer seed derives both suites, so moving to suite 2 is a local re-wrap. See contract 00 §2a in the BankLink repository.
 
 ## Install
 

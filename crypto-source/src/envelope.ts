@@ -122,11 +122,11 @@ export function openC(C: string, dek: Uint8Array, meta: EnvelopeMeta): Credentia
 
 export async function lockDek(dek: Uint8Array, target: CustomerPublicKey, meta: EnvelopeMeta, opts: RuntimeOpts = {}): Promise<string> {
   const t = assertCustomerPublicKey(target);
-  return hpkeSeal(b64uDecode(t.encPub, 32), "bl/w/v1", wAad(t.kid, assertMeta(meta)), dek, opts.rng ?? defaultRng);
+  return hpkeSeal(t.encPub, "bl/w/v1", wAad(t.kid, assertMeta(meta)), dek, opts.rng ?? defaultRng);
 }
 
 export async function openW(W: string, meta: EnvelopeMeta, keys: CustomerKeys): Promise<Uint8Array> {
-  const dek = await hpkeOpen(keys.encPriv, "bl/w/v1", wAad(keys.kid, assertMeta(meta)), W, "decrypt_failed");
+  const dek = await hpkeOpen(keys.encPriv, keys.encPub, "bl/w/v1", wAad(keys.kid, assertMeta(meta)), W, "decrypt_failed");
   if (dek.length !== 32) fail("decrypt_failed");
   return dek;
 }

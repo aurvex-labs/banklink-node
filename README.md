@@ -1,6 +1,6 @@
 # @banklink/sdk
 
-Official Banklink SDK for TypeScript and Node.js. Version **0.5.1**, Node 20+. The v2 client bundles `@banklink/crypto` with two production worker roots pinned. V2 is available to every organisation. Your live API key needs the `v2` scope, which you can [turn on for a key](https://docs.banklink.co.za/v2/api-keys) in the dashboard. The Python SDK remains v1-only.
+Official Banklink SDK for TypeScript and Node.js. Version **0.6.0**, Node 20+. The v2 client bundles `@banklink/crypto` with two production worker roots pinned. V2 is available to every organisation. Your live API key needs the `v2` scope, which you can [turn on for a key](https://docs.banklink.co.za/v2/api-keys) in the dashboard. The Python SDK remains v1-only.
 
 ## Customer-held-key v2
 
@@ -34,6 +34,10 @@ Back up seeds **before** registration/rotation. SDK `keys.init()` returns a gene
 Default bounds: HTTP 10 seconds/3 MiB, job execution 240 seconds, polling from 250 ms backing off to 2 s, at most three OTP prompts. Options: `requestTimeoutMs`, `timeoutMs`, `pollIntervalMs`. Releases, OTP and collection are never retried, except after a 429 (refused before it was handled, so safe to resend). If a release/collection response is lost, start a fresh job; the result may be unrecoverable. Failures attempt DELETE with an independent HTTP deadline; worker TTL is the fallback. A create response lost before the job id is known cannot be explicitly cancelled. Profile creation may have succeeded even if verification fails; inspect metadata and verify or delete it.
 
 Typed coarse errors from `/v2`: `KeyRequiredError`, `KeyMismatchError`, `TicketInvalidError`, `OtpRequiredError`, `BankLoginFailedError`, `JobExpiredError`, base `CeremonyError` with `code`. HTTP 429 is retried up to four times when `Retry-After` is 15 s or less; a longer `Retry-After` (for example the per-profile limit of 3 bank logins per 10 minutes) fails at once as `rate_limited` with `retryAfterMs`. Limits are per organisation, shared by all its keys: 60 requests a minute (job polls counted separately) and 10 bank logins a minute. No raw transport errors/stacks or remote messages are exposed by v2. HTTPS is required except loopback HTTP. Test roots require explicit constructor `test: {allowTestRoot: true}`;  Production empty pins fail closed. Host-list versions are monotonic in memory. Optional `FileVersionCache` uses private files, serializes writes within its instance and must have one process/instance owner; use a serialized external `VersionCache` for concurrent processes. Protect backups/cache against deletion/rollback with your local security policy.
+
+## Post-quantum mode
+
+`new BanklinkV2({ ..., postQuantum: true })` registers and rotates to suite-2 keys: X-Wing (ML-KEM-768 + X25519) encryption and Ed25519 + ML-DSA-65 signatures. One-off jobs use post-quantum throwaway keys, and every job refuses a worker whose per-job key is classical. To move an existing organisation and all of its saved profiles, call `await banklink.keys.upgradeToPostQuantum()`. It keeps the **same seed**, so you need no new backup. It re-wraps locally with no bank logins and is safe to repeat after an interruption. Clients with or without the flag recognise a seed's key in either suite. Use Node 24 or later: its OpenSSL 3.5 also negotiates post-quantum TLS (X25519MLKEM768) with the API. Node 20 and 22 use classical X25519.
 
 ## Hosted links and named public keys
 
@@ -83,7 +87,7 @@ The CLI and MCP server are on hold. This release contains neither a `banklink` e
 
 ## Source and verification
 
-The customer-side cryptographic source is available in [`crypto-source/src`](crypto-source/src), alongside frozen vectors in [`crypto-source/test-vectors`](crypto-source/test-vectors). The installed package bundles crypto 0.2.1; a separate crypto registry install is not needed.
+The customer-side cryptographic source is available in [`crypto-source/src`](crypto-source/src), alongside frozen vectors in [`crypto-source/test-vectors`](crypto-source/test-vectors). The installed package bundles crypto 0.3.0; a separate crypto registry install is not needed.
 
 The integration tests and offline simulator run from the source monorepo. They cover sealed credentials and results, ticket tampering, worker-list rollback, OTP, cancellation, rotation, one-off keys and progress. A clean packed-package install is checked before release.
 
