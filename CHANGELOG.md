@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — 2026-12-03
+
+- **Post-quantum by default.** `postQuantum` is now on unless set to `false`. `keys.init`, `keys.rotate` and one-off jobs use suite-2 keys (X-Wing + Ed25519/ML-DSA-65), and every job refuses a worker whose per-job key is classical. Production workers have issued post-quantum per-job keys since 2026-12-03.
+- Existing classical keys keep working unchanged. Run `keys.upgradeToPostQuantum()` once to protect saved profiles; it keeps the same seed. Upgrade every process that uses the key to 0.6.0 or later first, because 0.5.x and earlier can't use a suite-2 key.
+- A seed registered by 0.7.0 gets its suite-2 kid, not the suite-1 kid 0.6.0 would register. Clients from 0.6.0 on recognise both.
+- `postQuantum: false` restores the 0.6 behaviour, for an API or worker that predates suite 2.
+
 ## 0.6.0 — 2026-12-03
 
 - Post-quantum v2 (crypto 0.3.0, suite 2): X-Wing (ML-KEM-768 + X25519) encryption and Ed25519 + ML-DSA-65 signatures, following the December 2026 NSA/CISA guidance and industry statement on NIST post-quantum cryptography.

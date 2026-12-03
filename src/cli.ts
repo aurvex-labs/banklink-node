@@ -55,7 +55,7 @@ export async function runCli(argv:string[],io:CliIO={secret:hiddenPrompt,output:
     if(sub==='init') {
       const seed=c.encodeSeed(c.generateSeed());
       // No registration before durable backup AND confirmation. Failure leaves the backup intact.
-      const backup=join(dir,'seed-'+c.deriveCustomerKeys(c.decodeSeed(seed)).kid+'.backup');
+      const backup=join(dir,'seed-'+c.deriveCustomerKeys(c.decodeSeed(seed),{suite:c.LATEST_CUSTOMER_KEY_SUITE}).kid+'.backup');
       await privateWrite(backup,seed+'\n',true);io.output('Save this seed in your secret manager: '+seed);io.output('Private backup: '+backup);
       if(await io.secret('Retype the last 6 seed characters after saving your backup')!==seed.slice(-6))throw new CeremonyError('backup_unconfirmed');
       await client.keys.init(seed);io.output('Registered. Set BANKLINK_KEY through your secret manager.');return;
