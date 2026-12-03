@@ -35,9 +35,11 @@ export interface V2Options {
   /** Explicit simulator-only trust; never enabled by environment variables. */
   test?: { allowTestRoot: true };
   /**
-   * Post-quantum mode (contract 00 §2a). New and rotated keys use suite 2 (X-Wing + Ed25519/ML-DSA-65),
-   * one-off keys too, and every job refuses a worker whose per-job key is classical. Needs an API and
-   * workers that support suite 2. Seeds stay the same: either suite's registered key is recognised.
+   * Post-quantum mode (contract 00 §2a), on unless set to `false`. New and rotated keys use suite 2
+   * (X-Wing + Ed25519/ML-DSA-65), one-off keys too, and every job refuses a worker whose per-job key is
+   * classical. Seeds stay the same: either suite's registered key is recognised, so an existing suite-1
+   * key keeps working until `keys.upgradeToPostQuantum()`. `false` restores the classical suite-1
+   * behaviour of SDK ≤ 0.6 (only for an API or worker that predates suite 2).
    */
   postQuantum?: boolean;
 }
@@ -121,7 +123,7 @@ export class BanklinkV2 {
     if(url.protocol!=='https:' && !(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname))) throw new CeremonyError('invalid_options');
     for(const n of [options.timeoutMs,options.requestTimeoutMs,options.pollIntervalMs]) if(n!==undefined&&(!Number.isFinite(n)||n<=0)) throw new CeremonyError('invalid_options');
   }
-  private get suite():c.CustomerKeySuite { return this.options.postQuantum ? 2 : 1; }
+  private get suite():c.CustomerKeySuite { return this.options.postQuantum===false ? 1 : 2; }
   /**
    * Keys from the seed. With `kid`, whichever suite's key has that kid (a seed may be registered under
    * suite 1 or 2); otherwise the suite this client registers new keys with.
@@ -322,7 +324,7 @@ export class BanklinkV2 {
       status({stage:'preparing'});check();const hosts=await this.hosts(signal);let built;
       try {
         if(req.profile?.id!==expect.profileId||req.profile?.bankId!==expect.bankId||req.operation!==expect.operation||req.releaseMode!==(fields?'fields':'dek')||req.credential?.credentialVersion!==(expect.version??undefined)||req.expiresAt!==req.ticket.expiresAt)throw new TicketInvalidError();
-        built=await c.customerBuildRelease(req,keys,{orgId,expect,fields,rekeyTo,request:expect.operation==='rekey'?undefined:{...(opts.accounts?{accounts:opts.accounts}:{}),...(opts.fromDate?{fromDate:opts.fromDate}:{}),...(opts.toDate?{toDate:opts.toDate}:{})}},{hosts,requirePostQuantum:this.options.postQuantum===true});
+        built=await c.customerBuildRelease(req,keys,{orgId,expect,fields,rekeyTo,request:expect.operation==='rekey'?undefined:{...(opts.accounts?{accounts:opts.accounts}:{}),...(opts.fromDate?{fromDate:opts.fromDate}:{}),...(opts.toDate?{toDate:opts.toDate}:{})}},{hosts,requirePostQuantum:this.options.postQuantum!==false});
       }catch{throw new TicketInvalidError();}
       // A throwaway key isn't registered, so the API checks the approval against the key sent here.
       await this.http(`/jobs/${segment(req.jobId)}/release`,'POST',oneOffKey?{...built.response,customer:c.publicPart(keys)}:built.response,signal);

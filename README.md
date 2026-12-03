@@ -35,9 +35,13 @@ Default bounds: HTTP 10 seconds/3 MiB, job execution 240 seconds, polling from 2
 
 Typed coarse errors from `/v2`: `KeyRequiredError`, `KeyMismatchError`, `TicketInvalidError`, `OtpRequiredError`, `BankLoginFailedError`, `JobExpiredError`, base `CeremonyError` with `code`. HTTP 429 is retried up to four times when `Retry-After` is 15 s or less; a longer `Retry-After` (for example the per-profile limit of 3 bank logins per 10 minutes) fails at once as `rate_limited` with `retryAfterMs`. Limits are per organisation, shared by all its keys: 60 requests a minute (job polls counted separately) and 10 bank logins a minute. No raw transport errors/stacks or remote messages are exposed by v2. HTTPS is required except loopback HTTP. Test roots require explicit constructor `test: {allowTestRoot: true}`;  Production empty pins fail closed. Host-list versions are monotonic in memory. Optional `FileVersionCache` uses private files, serializes writes within its instance and must have one process/instance owner; use a serialized external `VersionCache` for concurrent processes. Protect backups/cache against deletion/rollback with your local security policy.
 
-## Post-quantum mode
+## Post-quantum by default
 
-`new BanklinkV2({ ..., postQuantum: true })` registers and rotates to suite-2 keys: X-Wing (ML-KEM-768 + X25519) encryption and Ed25519 + ML-DSA-65 signatures. One-off jobs use post-quantum throwaway keys, and every job refuses a worker whose per-job key is classical. To move an existing organisation and all of its saved profiles, call `await banklink.keys.upgradeToPostQuantum()`. It keeps the **same seed**, so you need no new backup. It re-wraps locally with no bank logins and is safe to repeat after an interruption. Clients with or without the flag recognise a seed's key in either suite. Use Node 24 or later: its OpenSSL 3.5 also negotiates post-quantum TLS (X25519MLKEM768) with the API. Node 20 and 22 use classical X25519.
+Since 0.7.0 the client is post-quantum unless you pass `postQuantum: false`. `keys.init`, `keys.rotate` and one-off jobs use suite-2 keys: X-Wing (ML-KEM-768 + X25519) encryption and Ed25519 + ML-DSA-65 signatures. Every job refuses a worker whose per-job key is classical.
+
+An organisation registered with an older SDK keeps its classical key, and it keeps working. To protect it and all of its saved profiles, call `await banklink.keys.upgradeToPostQuantum()` once. It keeps the **same seed**, so you need no new backup. It re-wraps locally with no bank logins and is safe to repeat after an interruption. Upgrade every process that uses the key to 0.6.0 or later first: 0.5.x and earlier can't use a suite-2 key. Clients in either mode recognise a seed's key in either suite. `postQuantum: false` restores the classical behaviour of 0.6 and earlier; you only need it against an API or worker that predates suite 2.
+
+Use Node 24 or later: its OpenSSL 3.5 also negotiates post-quantum TLS (X25519MLKEM768) with the API. Node 20 and 22 use classical X25519.
 
 ## Hosted links and named public keys
 
